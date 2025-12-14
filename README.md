@@ -6,7 +6,9 @@ Over time, we have also accumulated a good amount of code used for testing and i
 
 This repo was originally based on a fork of https://github.com/Lightning-AI/litgpt, which was very helpful to bootstrap our efforts, but little `litgpt` code remains at this stage. Code in this repository was written by Jonas Geiping, John Kirchenbauer, Sean McLeish, Khalid Saifullah, Manli Shu, Neel Jain, Siddarth Singh, Abhimanyu Hans, Monte Hoover and Prajwal Singhanaia.
 
-This repo also contains all code we used to prepare the model's  tokenizer and data, mostly in `scripts/`. 
+This repo also contains all code we used to prepare the model's tokenizer and data, mostly in `scripts/`.
+
+Tokenizer note: `recpre/tokenizer.py` primarily supports Hugging Face tokenizers (via `tokenizer.json`), and also includes an optional UTF-8 byte-level tokenizer for portability/fallback. See `docs/hnet_tokenizer_comparison.md`.
 
 I (Jonas) do not necessarily think that you should pretrain your own model with this implementation, but I hope it serves as a useful reference for the exact choices we took to run this model (at all), and how we ran this model given the limitations of AMD systems. **If you are working with either of these, feel free to always raise an issue asking for more details.**
 
