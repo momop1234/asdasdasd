@@ -39,7 +39,7 @@ from tokenizers import Tokenizer, Encoding
 
 num_proc = 32  # normal andes node
 target_block_size = 4096
-target_tokenizer = "/lustre/orion/csc569/scratch/jgeiping/tokenizers/huginn_tokenizer_65k"
+target_tokenizer = "tomg-group-umd/huginn-0125"
 incinerate_ends = True  # False currently not implemented
 target_shard_size_bytes = 2 * 1024**3
 limiter = None  # limit to this many pq files for testing
@@ -124,7 +124,7 @@ datasets.packaged_modules.parquet.Parquet._generate_tables = _generate_tables
 
 
 def parquet_to_parquet_token_counter():
-    tokenizer = Tokenizer.from_file(target_tokenizer + "/tokenizer.json")
+    tokenizer = Tokenizer.from_pretrained(target_tokenizer)
     array_task_id = int(os.getenv("SLURM_ARRAY_TASK_ID", "1"))
     array_task_count = int(os.getenv("SLURM_ARRAY_TASK_COUNT", "1"))
     data_sources = DataSources.from_yaml("scripts/sources.yaml")

@@ -145,7 +145,7 @@ class ChatInterface:
 
 def quick_chat_interface(
     checkpoint_name: str = "step-00047360-recurrence_full_512_0.pth",  #  "/is/cluster/fast/jgeiping/recllm/outputs/magpie2/checkpoints-DDPStrategy/step-00439553-magpie_cooldown_32_8.pth",
-    tokenizer_path: str = "tomg-group-umd/huginn_tokenizer_65k",
+    tokenizer_path: str = "tomg-group-umd/huginn-0125",
     device: torch.device = torch.device("cuda:0"),
     recurrence: int = 32,
     debug: bool = True,

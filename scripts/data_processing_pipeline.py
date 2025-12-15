@@ -571,7 +571,7 @@ def load_text_only(data_files):
 
 def verify_dataset_can_be_loaded_and_process(filter_language=False, run_ftfy=False):
     data_sources = DataSources.from_yaml("scripts/sources.yaml")
-    tokenizer = AutoTokenizer.from_pretrained("/lustre/orion/csc569/scratch/jgeiping/tokenizers/huginn_tokenizer_65k")
+    tokenizer = AutoTokenizer.from_pretrained("tomg-group-umd/huginn-0125")
     # Overwrite chat template to remove bos and eos. These are added later with standard tokenization
     tokenizer.chat_template = "{% set loop_messages = messages %}{% for message in loop_messages %}{% set content = '<|begin_header|>' + message['role'] + '<|end_header|>\n\n'+ message['content'] | trim + '<|end_turn|>' %}{{ content }}{% endfor %}{% if add_generation_prompt %}{{ '<|begin_header|>Huginn<|end_header|>\n\n' }}{% endif %}"
     for name, source in data_sources.sources.items():
@@ -744,7 +744,7 @@ def datatrove_steps(experiment_name="stats_details"):
                     # ParagraphStats(output_folder=f"{DATASET_STATS}/{name}", groups_to_compute=["histogram", "summary"]),
                     TokenStats(
                         output_folder=f"{DATASET_STATS}/{name}",
-                        tokenizer_name_or_path="/lustre/orion/csc569/scratch/jgeiping/tokenizers/huginn_tokenizer_65k/tokenizer.json",
+                        tokenizer_name_or_path="tomg-group-umd/huginn-0125",
                         groups_to_compute=["histogram", "summary"],
                     ),
                     # WordsContaminationStats(output_folder=f"{DATASET_STATS}/{name}", words=["As an AI language model"], top_k_config=top_k_config),
