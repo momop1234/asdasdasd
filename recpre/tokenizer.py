@@ -10,6 +10,15 @@ import torch
 class Tokenizer:
     def __init__(self, checkpoint_dir: Union[Path, str], broken_state_load_fallback=True) -> None:
         checkpoint_dir = Path(checkpoint_dir)
+
+        # HNet ByteTokenizer 모드 감지
+        if str(checkpoint_dir).lower() in ['hnet', 'hnet_tokenizer', 'byte'] or \
+           (not checkpoint_dir.exists() and broken_state_load_fallback and \
+            str(checkpoint_dir) in ['hnet', 'hnet_tokenizer', 'byte']):
+            print("Initializing HNet ByteTokenizer...")
+            self._init_hnet_tokenizer()
+            return
+
         if not checkpoint_dir.exists() and broken_state_load_fallback:
             print("Tokenizer init skipped")
             return
@@ -32,6 +41,7 @@ class Tokenizer:
 
         self.cache_token_id = None
         self.eod_token_id = None
+
         if (checkpoint_dir / "tokenizer.json").is_file():
             from transformers import AutoTokenizer, PreTrainedTokenizerFast
 
@@ -87,26 +97,94 @@ class Tokenizer:
         else:
             raise NotImplementedError("Couldn't load a tokenizer from the given checkpoint directory.")
 
+    def _init_hnet_tokenizer(self):
+        """HNet ByteTokenizer 초기화"""
+        self.backend = "hnet_byte"
+        self._vocab_size = 256
+        self.bos_id = 254
+        self.eos_id = 255
+        self.pad_id = 0
+        self.cache_token_id = None
+        self.eod_token_id = None
+        self.checkpoint_dir = None
+
+    def _encode_hnet(self, string: str, device: Optional[torch.device] = None, 
+                     bos: Optional[bool] = None, eos: bool = False, max_length: int = -1) -> torch.Tensor:
+        """HNet ByteTokenizer 인코딩"""
+        # UTF-8로 바이트 인코딩
+        text_bytes = string.encode('utf-8')
+        token_ids = list(text_bytes)
+
+        # BOS 토큰 추가
+        if bos:
+            token_ids = [self.bos_id] + token_ids
+
+        # EOS 토큰 추가
+        if eos:
+            token_ids = token_ids + [self.eos_id]
+
+        # 최대 길이 제한
+        if max_length > 0:
+            token_ids = token_ids[:max_length]
+
+        # 텐서로 변환
+        return torch.tensor(token_ids, dtype=torch.int, device=device)
+
+    def _decode_hnet(self, tensor: torch.Tensor, skip_special_tokens: bool = False) -> str:
+        """HNet ByteTokenizer 디코딩"""
+        # 텐서를 리스트로 변환
+        if tensor.ndim == 0:
+            token_ids = [int(tensor.item())]
+        else:
+            token_ids = [int(x) for x in tensor.tolist()]
+
+        # 바이트로 변환하여 UTF-8 디코딩
+        try:
+            byte_data = bytearray(token_ids)
+            return byte_data.decode('utf-8')
+        except UnicodeDecodeError:
+            # 디코딩 오류 시 일부만 디코딩
+            result = []
+            for token_id in token_ids:
+                try:
+                    result.append(chr(token_id))
+                except (ValueError, OverflowError):
+                    result.append(f'<{token_id}>')
+            return ''.join(result)
+
     @property
     def vocab_size(self) -> int:
+        if hasattr(self, '_vocab_size'):
+            return self._vocab_size
         return self.processor.vocab_size
 
     def __len__(self) -> int:
         # https://stackoverflow.com/questions/67412925/what-is-the-difference-between-lentokenizer-and-tokenizer-vocab-size#:~:text=Size%20of%20the%20base%20vocabulary%20(without%20the%20added%20tokens).&text=So%20you%20can%20clearly%20see,plus%20the%20len(added_tokens_encoder)%20.
+        if hasattr(self, '_vocab_size'):
+            return self._vocab_size
         return len(self.processor)
 
     def state_dict(self):
-        return {"dir": self.checkpoint_dir}
+        if hasattr(self, 'checkpoint_dir') and self.checkpoint_dir is not None:
+            return {"dir": self.checkpoint_dir}
+        else:
+            return {"dir": None, "backend": "hnet_byte"}
 
     def load_state_dict(self, state_dict):
         try:
-            return Tokenizer(state_dict["dir"])
+            if state_dict.get("backend") == "hnet_byte":
+                self._init_hnet_tokenizer()
+            else:
+                return Tokenizer(state_dict["dir"])
         except Exception as e:
             print(f"Warning. Could not reload exact tokenizer due to error {e}. Defaulting to tokenizer from config.")
             return self
 
     def __reduce__(self):
-        return (self.__class__, (self.checkpoint_dir,))
+        if hasattr(self, 'checkpoint_dir') and self.checkpoint_dir is not None:
+            return (self.__class__, (self.checkpoint_dir,))
+        else:
+            return (self.__class__, ())
 
     def encode(
         self,
@@ -116,6 +194,13 @@ class Tokenizer:
         eos: bool = False,
         max_length: int = -1,
     ) -> torch.Tensor:
+        # HNet 토크나이저 사용
+        if self.backend == "hnet_byte":
+            if bos is None:
+                bos = False
+            return self._encode_hnet(string, device=device, bos=bos, eos=eos, max_length=max_length)
+
+        # Hugging Face 토크나이저 사용
         tokens = self.processor.encode(string)
 
         if bos:
@@ -130,5 +215,13 @@ class Tokenizer:
         return torch.tensor(tokens, dtype=torch.int, device=device)
 
     def decode(self, tensor: torch.Tensor, skip_special_tokens: bool = False) -> str:
-        tokens = [tensor.item()] if tensor.ndim == 0 else tensor.tolist()
+        # HNet 토크나이저 사용
+        if self.backend == "hnet_byte":
+            return self._decode_hnet(tensor, skip_special_tokens=skip_special_tokens)
+
+        # Hugging Face 토크나이저 사용
+        if tensor.ndim == 0:
+            tokens = [int(tensor.item())]
+        else:
+            tokens = [int(x) for x in tensor.tolist()]
         return self.processor.decode(tokens, skip_special_tokens=skip_special_tokens)
