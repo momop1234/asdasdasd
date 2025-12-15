@@ -84,7 +84,7 @@ def mini_generate(
 
 def hf_implementation_test_and_upload(
     checkpoint_name: str = "step-00047360-recurrence_full_512_0.pth",
-    tokenizer_path="tomg-group-umd/huginn_tokenizer_65k",
+    tokenizer_path="tomg-group-umd/huginn-0125",
     device: torch.device = torch.device("cuda:0"),
     out_dir="outputs/eval",
     upload: bool = True,

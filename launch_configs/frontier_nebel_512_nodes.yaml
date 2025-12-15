@@ -89,4 +89,4 @@ data_config:
       weight: 1
       data_dir: "/lustre/orion/csc569/proj-shared/language_datasets/processed/recllm_project_v02_pqds_reshuffled_1/val"
 
-tokenizer_path: "/lustre/orion/csc569/proj-shared/language_models/tokenizers/huginn_tokenizer_65k"
+tokenizer_path: "tomg-group-umd/huginn-0125"

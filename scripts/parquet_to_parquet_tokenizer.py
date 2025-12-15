@@ -60,7 +60,7 @@ from tokenizers import Tokenizer, Encoding
 
 num_proc = 32  # normal andes node
 target_block_size = 4096
-target_tokenizer = "/lustre/orion/csc569/scratch/jgeiping/tokenizers/huginn_tokenizer_65k"
+target_tokenizer = "tomg-group-umd/huginn-0125"
 incinerate_ends = True  # False currently not implemented
 target_shard_size_bytes = 2 * 1024**3
 
@@ -189,7 +189,7 @@ def process_shards(dataset, num_shards, output_template, rank=None, size=None):
 
 
 def print_examples(array_task_id):
-    tokenizer = Tokenizer.from_file(target_tokenizer + "/tokenizer.json")
+    tokenizer = Tokenizer.from_pretrained(target_tokenizer)
     # Print some rows from the 1st file
     example = os.path.join(FINAL_LOCATION, final_dataset_name, "train", f"{array_task_id:03d}_{1:05d}.parquet")
     parquet_file = pq.ParquetFile(example)
@@ -225,7 +225,7 @@ def print_examples(array_task_id):
 
 
 def parquet_to_parquet_tokenization():
-    tokenizer = Tokenizer.from_file(target_tokenizer + "/tokenizer.json")
+    tokenizer = Tokenizer.from_pretrained(target_tokenizer)
 
     #
     # - Phase I: Tokenizer parquet -> parquet via Huggingface datasets functionality (and patience) ####################

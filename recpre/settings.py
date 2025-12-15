@@ -194,7 +194,7 @@ class CLISettings:
     train_data_dir: str = ""
     val_data_dir: str = ""
     # The path to the tokenizer to use [required to identify pad_token_id even for pkds]
-    tokenizer_path: str = "/lustre/orion/csc569/scratch/jgeiping/tokenizers/huginn_tokenizer_65k"
+    tokenizer_path: str = "tomg-group-umd/huginn-0125"
     model_config: Union[AnyConfig, HuggingfaceConfig] = field(init=False)
     model_overwrite: dict[str, Any] = field(default_factory=dict)
 

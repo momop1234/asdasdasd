@@ -360,15 +360,15 @@ def reduce_memorization_metrics(
     assert fabric is not None
     assert cfg is not None
 
-    total_em_stats = {pl: {sl: None for sl in cfg.suffix_lengths} for pl in cfg.prefix_lengths}
-    total_em_stats["natural_suffix"] = {sl: None for sl in cfg.suffix_lengths}
+    total_em_stats = {pl: dict.fromkeys(cfg.suffix_lengths) for pl in cfg.prefix_lengths}
+    total_em_stats["natural_suffix"] = dict.fromkeys(cfg.suffix_lengths)
     total_em_stats["natural_suffix"]["unmasked"] = None
     ds_wise_em_stats = {
-        ds_metadata: {pl: {sl: None for sl in cfg.suffix_lengths} for pl in cfg.prefix_lengths}
+        ds_metadata: {pl: dict.fromkeys(cfg.suffix_lengths) for pl in cfg.prefix_lengths}
         for ds_metadata in cfg.val_dataset_prefixes
     }
     for ds_metadata in cfg.val_dataset_prefixes:
-        ds_wise_em_stats[ds_metadata]["natural_suffix"] = {sl: None for sl in cfg.suffix_lengths}
+        ds_wise_em_stats[ds_metadata]["natural_suffix"] = dict.fromkeys(cfg.suffix_lengths)
     ds_wise_em_stats[ds_metadata]["natural_suffix"]["unmasked"] = None
 
     ds_meta_to_int = {ds_metadata: i for i, ds_metadata in enumerate(cfg.val_dataset_prefixes)}
@@ -1563,7 +1563,12 @@ def get_abacus_param_groups(
     return param_groups
 
 
-from torch._inductor.codecache import _reload_python_module, _reload_python_module_in_subproc, ModuleType
+try:
+    from torch._inductor.codecache import _reload_python_module, _reload_python_module_in_subproc, ModuleType
+except ImportError:
+    _reload_python_module = None
+    _reload_python_module_in_subproc = None
+    ModuleType = Any
 
 
 def load_by_key_path_with_retry(
