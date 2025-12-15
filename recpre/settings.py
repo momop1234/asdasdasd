@@ -193,8 +193,8 @@ class CLISettings:
     # The directories containing the training/validation data.
     train_data_dir: str = ""
     val_data_dir: str = ""
-    # The path to the tokenizer to use [required to identify pad_token_id even for pkds]
-    tokenizer_path: str = "/lustre/orion/csc569/scratch/jgeiping/tokenizers/huginn_tokenizer_65k"
+    # The path to the tokenizer to use [optional for ByteTokenizer, kept for compatibility]
+    tokenizer_path: Optional[str] = None
     model_config: Union[AnyConfig, HuggingfaceConfig] = field(init=False)
     model_overwrite: dict[str, Any] = field(default_factory=dict)
 
@@ -203,7 +203,7 @@ class CLISettings:
         if self.out_dir is None:
             self.out_dir = os.getenv("OUTPUT_DIR", "NOT_FOUND")
         assert self.out_dir != "NOT_FOUND"
-        assert self.tokenizer_path, "Tokenizer has to be specified."
+        # tokenizer_path is now optional (ByteTokenizer doesn't need it)
 
         # If data_config is a string, load it from a file.
         self.data_config = self._validate_data_config()
