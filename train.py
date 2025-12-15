@@ -257,7 +257,6 @@ def startup(fabric: Fabric, cfg: CLISettings):
     with fabric.init_module(empty_init="fsdp" in cfg.fabric_strategy):
         model = cfg.model_config.construct_model(
             objective=objective,
-            tokenizer=tokenizer.processor,
             gradient_checkpointing=cfg.gradient_checkpointing and "fsdp" not in cfg.fabric_strategy,
         )
     fabric.print(f"{time.ctime()[:-5]}: Time to instantiate model: {time.time() - t0:.02f} seconds.")

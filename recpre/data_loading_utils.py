@@ -32,6 +32,11 @@ def condition_input_supervise_target(row, tokenizer, add_bos, add_eos):
 
 
 def apply_chat_template_supervise_all(row, tokenizer, add_bos, add_eos):
+    if tokenizer.backend == "byte":
+        raise NotImplementedError(
+            "Chat templates are not supported with ByteTokenizer. "
+            "Please set use_chat_template=False in your configuration."
+        )
     assert len(row["data_signature"]["keys"]) == 1, (
         "Ambiguous row format for chat template call. data signature should spec the single intended key."
     )
@@ -43,6 +48,11 @@ def apply_chat_template_supervise_all(row, tokenizer, add_bos, add_eos):
 
 
 def apply_chat_template_supervise_assistant(row, tokenizer, add_bos, add_eos):
+    if tokenizer.backend == "byte":
+        raise NotImplementedError(
+            "Chat templates are not supported with ByteTokenizer. "
+            "Please set use_chat_template=False in your configuration."
+        )
     # This is temporary whilst we fix the chat template
     tokenizer.processor.chat_template = """{% set loop_messages = messages %}{% for message in loop_messages %}{% set start_content = '<|begin_header|>' %}{% set end_content = message['content'] | trim  + '<|end_turn|>' %}{% if loop.index0 == 0 %}{% set start_content = bos_token + start_content %}{% endif %}{% if message['role'] == 'Huginn' or message['role'] == 'assistant' %}{% set start_content = start_content + 'Huginn<|end_header|>\n\n' %}{{ start_content }}{% generation %}{{ end_content }}{% endgeneration %}{% else %}{% set start_content = start_content + message['role'] + '<|end_header|>\n\n' %}{{ start_content }}{{ end_content }}{% endif %}{% endfor %}{% if add_generation_prompt %}{{ '<|begin_header|>Huginn<|end_header|>\n\n' }}{% else %}{{ '<|end_text|>' }}{% endif %}"""
 
