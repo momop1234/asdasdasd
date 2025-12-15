@@ -1,104 +1,78 @@
-# Copyright Lightning AI. Licensed under the Apache License 2.0, see LICENSE file.
+# Copyright (c) 2025 brwa-cartesia
+#
+# This file includes code adapted from goombalab/hnet (MIT License).
+# Original source: https://github.com/goombalab/hnet/blob/main/hnet/utils/tokenizers.py
+#
+# MIT License
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
 
-import json
+from __future__ import annotations
+
 from pathlib import Path
-from typing import Optional, Union
+from typing import Any, Optional, Union
 
 import torch
 
 
 class Tokenizer:
-    def __init__(self, checkpoint_dir: Union[Path, str], broken_state_load_fallback=True) -> None:
-        checkpoint_dir = Path(checkpoint_dir)
-        if not checkpoint_dir.exists() and broken_state_load_fallback:
-            print("Tokenizer init skipped")
-            return
+    """Byte-level tokenizer derived from H-Net.
 
-        if not checkpoint_dir.exists():
-            try:  # Try downloading the missing tokeinizer
-                from huggingface_hub import hf_hub_download
+    The tokenizer maps UTF-8 bytes directly to token ids in [0, 255].
 
-                tokenizer_file = hf_hub_download(repo_id=str(checkpoint_dir), filename="tokenizer.json")
-                hf_hub_download(repo_id=str(checkpoint_dir), filename="special_tokens_map.json")
-                hf_hub_download(repo_id=str(checkpoint_dir), filename="tokenizer_config.json")
-                checkpoint_dir = Path(tokenizer_file).parent
-            except (OSError, AssertionError):
-                raise NotADirectoryError(f"Tokenizer checkpoint {str(checkpoint_dir)} cannot be loaded.")
+    Notes:
+    - 0xFE and 0xFF never occur in valid UTF-8 byte streams, so they can be used
+      safely as BOS/EOS sentinel ids.
+    - Padding uses an out-of-vocabulary id (-100) so it can double as
+      CrossEntropyLoss.ignore_index; inputs are later remapped to `eos_id`.
+    """
 
-        self.checkpoint_dir = checkpoint_dir
-        self.bos_id = None
-        self.eos_id = None
-        self.pad_id = None
+    vocab_size: int = 256
 
-        self.cache_token_id = None
-        self.eod_token_id = None
-        if (checkpoint_dir / "tokenizer.json").is_file():
-            from transformers import AutoTokenizer, PreTrainedTokenizerFast
+    def __init__(self, checkpoint_dir: Union[Path, str], broken_state_load_fallback: bool = True) -> None:
+        self.checkpoint_dir = Path(checkpoint_dir)
 
-            try:  # (checkpoint_dir / "config.json").is_file():
-                self.processor = AutoTokenizer.from_pretrained(
-                    str(checkpoint_dir), add_bos_token=False, add_eos_token=False
-                )
-            except Exception:
-                self.processor = PreTrainedTokenizerFast(
-                    tokenizer_file=str((checkpoint_dir / "tokenizer.json")), add_bos_token=False, add_eos_token=False
-                )
-            self.backend = "huggingface"
+        self.bos_id: int = 254
+        self.eos_id: int = 255
+        self.pad_id: int = -100
 
-            if (special_tokens_path := checkpoint_dir / "tokenizer_config.json").is_file():
-                with open(special_tokens_path) as fp:
-                    config = json.load(fp)
-                self.bos_id = self.processor.bos_token_id
-                self.eos_id = self.processor.eos_token_id
-                self.pad_id = self.processor.pad_token_id
-            if (special_tokens_path := checkpoint_dir / "generation_config.json").is_file():
-                with open(special_tokens_path) as fp:
-                    config = json.load(fp)
-                if self.bos_id is None:
-                    self.bos_id = config.get("bos_token_id")
-                if self.eos_id is None:
-                    self.eos_id = config.get("eos_token_id")
-                if self.pad_id is None:
-                    self.pad_id = config.get("pad_token_id")  # idk if this will always work
-        elif "open_llama" in str(checkpoint_dir):
-            from transformers import LlamaTokenizer
+        self.cache_token_id: Optional[int] = None
+        self.eod_token_id: Optional[int] = None
 
-            self.processor = LlamaTokenizer.from_pretrained(
-                str(checkpoint_dir), add_bos_token=False, add_eos_token=False
-            )
+        self.backend = "hnet-byte"
 
-            self.backend = "huggingface"
+        # Backwards-compatibility: existing code passes `tokenizer.processor` into
+        # config constructors.
+        self.processor = self
 
-            if (special_tokens_path := checkpoint_dir / "tokenizer_config.json").is_file():
-                with open(special_tokens_path) as fp:
-                    config = json.load(fp)
-                self.bos_id = self.processor.bos_token_id
-                self.eos_id = self.processor.eos_token_id
-                self.pad_id = self.processor.pad_token_id
-            if (special_tokens_path := checkpoint_dir / "generation_config.json").is_file():
-                with open(special_tokens_path) as fp:
-                    config = json.load(fp)
-                if self.bos_id is None:
-                    self.bos_id = config.get("bos_token_id")
-                if self.eos_id is None:
-                    self.eos_id = config.get("eos_token_id")
-                if self.pad_id is None:
-                    self.pad_id = config.get("pad_token_id")  # idk if this will always work
-        else:
-            raise NotImplementedError("Couldn't load a tokenizer from the given checkpoint directory.")
+        # Optional user override for templating.
+        self.chat_template: Optional[str] = None
 
     @property
-    def vocab_size(self) -> int:
-        return self.processor.vocab_size
+    def bos_token_id(self) -> int:
+        return self.bos_id
+
+    @property
+    def eos_token_id(self) -> int:
+        return self.eos_id
+
+    @property
+    def pad_token_id(self) -> int:
+        return self.pad_id
 
     def __len__(self) -> int:
-        # https://stackoverflow.com/questions/67412925/what-is-the-difference-between-lentokenizer-and-tokenizer-vocab-size#:~:text=Size%20of%20the%20base%20vocabulary%20(without%20the%20added%20tokens).&text=So%20you%20can%20clearly%20see,plus%20the%20len(added_tokens_encoder)%20.
-        return len(self.processor)
+        return self.vocab_size
 
-    def state_dict(self):
-        return {"dir": self.checkpoint_dir}
+    def state_dict(self) -> dict[str, str]:
+        return {"dir": str(self.checkpoint_dir)}
 
-    def load_state_dict(self, state_dict):
+    def load_state_dict(self, state_dict: dict[str, Any]):
         try:
             return Tokenizer(state_dict["dir"])
         except Exception as e:
@@ -108,6 +82,18 @@ class Tokenizer:
     def __reduce__(self):
         return (self.__class__, (self.checkpoint_dir,))
 
+    def _encode_to_ids(self, text: str, *, bos: Optional[bool], eos: bool, max_length: int) -> list[int]:
+        token_bytes = text.encode("utf-8")
+        ids = list(token_bytes)
+
+        if bos:
+            ids = [self.bos_id] + ids
+        if eos:
+            ids = ids + [self.eos_id]
+        if max_length > 0:
+            ids = ids[:max_length]
+        return ids
+
     def encode(
         self,
         string: str,
@@ -116,19 +102,78 @@ class Tokenizer:
         eos: bool = False,
         max_length: int = -1,
     ) -> torch.Tensor:
-        tokens = self.processor.encode(string)
+        ids = self._encode_to_ids(string, bos=bos, eos=eos, max_length=max_length)
+        return torch.tensor(ids, dtype=torch.int, device=device)
 
-        if bos:
-            bos_id = self.bos_id
-            if bos_id is None:
-                raise NotImplementedError("This tokenizer does not have a defined a bos token")
-            tokens = [bos_id] + tokens
-        if eos:
-            tokens = tokens + [self.eos_id]
-        if max_length > 0:
-            tokens = tokens[:max_length]
-        return torch.tensor(tokens, dtype=torch.int, device=device)
+    def _filter_decode_ids(self, ids: list[int], *, skip_special_tokens: bool) -> list[int]:
+        filtered: list[int] = []
+        for t in ids:
+            if t == self.pad_id:
+                continue
+            if skip_special_tokens and (t == self.bos_id or t == self.eos_id):
+                continue
+            if 0 <= t <= 255:
+                filtered.append(t)
+        return filtered
 
-    def decode(self, tensor: torch.Tensor, skip_special_tokens: bool = False) -> str:
-        tokens = [tensor.item()] if tensor.ndim == 0 else tensor.tolist()
-        return self.processor.decode(tokens, skip_special_tokens=skip_special_tokens)
+    def decode(self, tensor: Union[torch.Tensor, list[int]], skip_special_tokens: bool = False, **kwargs: Any) -> str:
+        if isinstance(tensor, torch.Tensor):
+            ids = [int(tensor.item())] if tensor.ndim == 0 else [int(x) for x in tensor.tolist()]
+        else:
+            ids = [int(x) for x in tensor]
+
+        ids = self._filter_decode_ids(ids, skip_special_tokens=skip_special_tokens)
+        return bytearray(ids).decode("utf-8", errors="replace", **kwargs)
+
+    def apply_chat_template(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        tokenize: bool = False,
+        add_generation_prompt: bool = False,
+        return_assistant_tokens_mask: bool = False,
+        return_dict: bool = False,
+        return_tensors: Optional[str] = None,
+        **_: Any,
+    ):
+        rendered_parts: list[str] = []
+        for message in messages:
+            role = message.get("role", "user")
+            content = message.get("content", "")
+            rendered_parts.append(f"{role}: {content}\n")
+        if add_generation_prompt:
+            rendered_parts.append("assistant: ")
+        rendered = "".join(rendered_parts)
+
+        if not tokenize:
+            return rendered
+
+        ids: list[int] = []
+        assistant_mask: list[int] = []
+        for message in messages:
+            role = message.get("role", "user")
+            content = message.get("content", "")
+            segment = f"{role}: {content}\n"
+            segment_ids = self._encode_to_ids(segment, bos=False, eos=False, max_length=-1)
+            ids.extend(segment_ids)
+            is_assistant = role.lower() in {"assistant", "huginn"}
+            assistant_mask.extend([1 if is_assistant else 0] * len(segment_ids))
+
+        if add_generation_prompt:
+            prompt_ids = self._encode_to_ids("assistant: ", bos=False, eos=False, max_length=-1)
+            ids.extend(prompt_ids)
+            assistant_mask.extend([1] * len(prompt_ids))
+
+        if return_tensors == "pt":
+            input_ids = torch.tensor([ids], dtype=torch.long)
+            mask_out: Any = [assistant_mask]
+        else:
+            input_ids = ids
+            mask_out = assistant_mask
+
+        if return_dict or return_assistant_tokens_mask:
+            out: dict[str, Any] = {"input_ids": input_ids}
+            if return_assistant_tokens_mask:
+                out["assistant_masks"] = mask_out
+            return out
+        return input_ids

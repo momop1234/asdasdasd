@@ -36,23 +36,21 @@ def apply_chat_template_supervise_all(row, tokenizer, add_bos, add_eos):
         "Ambiguous row format for chat template call. data signature should spec the single intended key."
     )
     key = row["data_signature"]["keys"][0]
-    input_string = tokenizer.processor.apply_chat_template(row[key], tokenize=False)
+    input_string = tokenizer.apply_chat_template(row[key], tokenize=False)
     input_tokens = tokenizer.encode(input_string, bos=add_bos, eos=add_eos)
     label_tokens = input_tokens.clone()
     return (input_tokens, label_tokens)
 
 
 def apply_chat_template_supervise_assistant(row, tokenizer, add_bos, add_eos):
-    # This is temporary whilst we fix the chat template
-    tokenizer.processor.chat_template = """{% set loop_messages = messages %}{% for message in loop_messages %}{% set start_content = '<|begin_header|>' %}{% set end_content = message['content'] | trim  + '<|end_turn|>' %}{% if loop.index0 == 0 %}{% set start_content = bos_token + start_content %}{% endif %}{% if message['role'] == 'Huginn' or message['role'] == 'assistant' %}{% set start_content = start_content + 'Huginn<|end_header|>\n\n' %}{{ start_content }}{% generation %}{{ end_content }}{% endgeneration %}{% else %}{% set start_content = start_content + message['role'] + '<|end_header|>\n\n' %}{{ start_content }}{{ end_content }}{% endif %}{% endfor %}{% if add_generation_prompt %}{{ '<|begin_header|>Huginn<|end_header|>\n\n' }}{% else %}{{ '<|end_text|>' }}{% endif %}"""
-
     assert len(row["data_signature"]["keys"]) == 1, (
         "Ambiguous row format for chat template call. data signature should spec the single intended key."
     )
     key = row["data_signature"]["keys"][0]
 
     assert isinstance(row[key], list), "is not in chat format"
-    tokenized_string = tokenizer.processor.apply_chat_template(
+
+    tokenized = tokenizer.apply_chat_template(
         row[key],
         tokenize=True,
         add_generation_prompt=False,
@@ -60,14 +58,26 @@ def apply_chat_template_supervise_assistant(row, tokenizer, add_bos, add_eos):
         return_dict=True,
         return_tensors="pt",
     )
-    print(tokenizer.processor.decode(tokenized_string["input_ids"][0]))
-    print("+" * 70)
-    labels = torch.tensor(tokenized_string["assistant_masks"]) * tokenized_string["input_ids"]
-    labels[labels == 0] = tokenizer.pad_id
-    print(labels)
-    print(tokenizer.processor.decode(labels[0]))
-    exit()
-    return (tokenized_string["input_ids"], labels)
+
+    input_ids = tokenized["input_ids"][0].to(dtype=torch.int)
+    assistant_masks = torch.tensor(tokenized["assistant_masks"][0], dtype=torch.bool)
+
+    labels = input_ids.clone()
+    labels[~assistant_masks] = tokenizer.pad_id
+
+    if add_bos:
+        input_ids = torch.cat([torch.tensor([tokenizer.bos_id], dtype=input_ids.dtype), input_ids])
+        labels = torch.cat([torch.tensor([tokenizer.pad_id], dtype=labels.dtype), labels])
+
+    if add_eos:
+        input_ids = torch.cat([input_ids, torch.tensor([tokenizer.eos_id], dtype=input_ids.dtype)])
+        last_role = row[key][-1].get("role", "").lower() if row[key] else ""
+        supervise_eos = last_role in {"assistant", "huginn"}
+        labels = torch.cat(
+            [labels, torch.tensor([tokenizer.eos_id if supervise_eos else tokenizer.pad_id], dtype=labels.dtype)]
+        )
+
+    return (input_ids, labels)
 
 
 format_fn_registry = {
