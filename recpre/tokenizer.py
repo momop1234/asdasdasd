@@ -1,6 +1,6 @@
 # Copyright Lightning AI. Licensed under the Apache License 2.0, see LICENSE file.
+# H-Net ByteTokenizer - adapted from https://github.com/goombalab/hnet
 
-import json
 from pathlib import Path
 from typing import Optional, Union
 
@@ -8,106 +8,83 @@ import torch
 
 
 class Tokenizer:
-    def __init__(self, checkpoint_dir: Union[Path, str], broken_state_load_fallback=True) -> None:
-        checkpoint_dir = Path(checkpoint_dir)
-        if not checkpoint_dir.exists() and broken_state_load_fallback:
-            print("Tokenizer init skipped")
-            return
-
-        if not checkpoint_dir.exists():
-            try:  # Try downloading the missing tokeinizer
-                from huggingface_hub import hf_hub_download
-
-                tokenizer_file = hf_hub_download(repo_id=str(checkpoint_dir), filename="tokenizer.json")
-                hf_hub_download(repo_id=str(checkpoint_dir), filename="special_tokens_map.json")
-                hf_hub_download(repo_id=str(checkpoint_dir), filename="tokenizer_config.json")
-                checkpoint_dir = Path(tokenizer_file).parent
-            except (OSError, AssertionError):
-                raise NotADirectoryError(f"Tokenizer checkpoint {str(checkpoint_dir)} cannot be loaded.")
-
-        self.checkpoint_dir = checkpoint_dir
-        self.bos_id = None
-        self.eos_id = None
-        self.pad_id = None
-
-        self.cache_token_id = None
-        self.eod_token_id = None
-        if (checkpoint_dir / "tokenizer.json").is_file():
-            from transformers import AutoTokenizer, PreTrainedTokenizerFast
-
-            try:  # (checkpoint_dir / "config.json").is_file():
-                self.processor = AutoTokenizer.from_pretrained(
-                    str(checkpoint_dir), add_bos_token=False, add_eos_token=False
-                )
-            except Exception:
-                self.processor = PreTrainedTokenizerFast(
-                    tokenizer_file=str((checkpoint_dir / "tokenizer.json")), add_bos_token=False, add_eos_token=False
-                )
-            self.backend = "huggingface"
-
-            if (special_tokens_path := checkpoint_dir / "tokenizer_config.json").is_file():
-                with open(special_tokens_path) as fp:
-                    config = json.load(fp)
-                self.bos_id = self.processor.bos_token_id
-                self.eos_id = self.processor.eos_token_id
-                self.pad_id = self.processor.pad_token_id
-            if (special_tokens_path := checkpoint_dir / "generation_config.json").is_file():
-                with open(special_tokens_path) as fp:
-                    config = json.load(fp)
-                if self.bos_id is None:
-                    self.bos_id = config.get("bos_token_id")
-                if self.eos_id is None:
-                    self.eos_id = config.get("eos_token_id")
-                if self.pad_id is None:
-                    self.pad_id = config.get("pad_token_id")  # idk if this will always work
-        elif "open_llama" in str(checkpoint_dir):
-            from transformers import LlamaTokenizer
-
-            self.processor = LlamaTokenizer.from_pretrained(
-                str(checkpoint_dir), add_bos_token=False, add_eos_token=False
-            )
-
-            self.backend = "huggingface"
-
-            if (special_tokens_path := checkpoint_dir / "tokenizer_config.json").is_file():
-                with open(special_tokens_path) as fp:
-                    config = json.load(fp)
-                self.bos_id = self.processor.bos_token_id
-                self.eos_id = self.processor.eos_token_id
-                self.pad_id = self.processor.pad_token_id
-            if (special_tokens_path := checkpoint_dir / "generation_config.json").is_file():
-                with open(special_tokens_path) as fp:
-                    config = json.load(fp)
-                if self.bos_id is None:
-                    self.bos_id = config.get("bos_token_id")
-                if self.eos_id is None:
-                    self.eos_id = config.get("eos_token_id")
-                if self.pad_id is None:
-                    self.pad_id = config.get("pad_token_id")  # idk if this will always work
+    """
+    A byte-level tokenizer that encodes text as UTF-8 bytes.
+    
+    This tokenizer has a fixed vocabulary of 256 tokens (one for each possible byte value).
+    It provides universal text encoding without vocabulary limitations and works seamlessly
+    across all languages without requiring trained tokenizer models.
+    
+    Special tokens:
+    - BOS (Beginning of Sequence): 254
+    - EOS (End of Sequence): 255
+    - PAD (Padding): 255 (same as EOS)
+    """
+    
+    def __init__(self, checkpoint_dir: Union[Path, str] = None, broken_state_load_fallback=True) -> None:
+        """
+        Initialize the ByteTokenizer.
+        
+        Args:
+            checkpoint_dir: Ignored for ByteTokenizer (kept for API compatibility)
+            broken_state_load_fallback: Ignored for ByteTokenizer (kept for API compatibility)
+        """
+        # ByteTokenizer doesn't need to load anything from checkpoint_dir
+        # but we keep the parameter for API compatibility
+        if checkpoint_dir is not None:
+            self.checkpoint_dir = Path(checkpoint_dir) if not isinstance(checkpoint_dir, Path) else checkpoint_dir
         else:
-            raise NotImplementedError("Couldn't load a tokenizer from the given checkpoint directory.")
-
+            self.checkpoint_dir = None
+            
+        # Fixed vocabulary size for byte-level encoding
+        self._vocab_size = 256
+        
+        # Special token IDs
+        self.bos_id = 254
+        self.eos_id = 255
+        self.pad_id = 255  # Padding uses the same ID as EOS
+        
+        # Additional special tokens (for compatibility)
+        self.cache_token_id = None  # Not used in ByteTokenizer
+        self.eod_token_id = None    # Not used in ByteTokenizer
+        
+        # Backend identifier
+        self.backend = "byte"
+        
+    @property
+    def processor(self):
+        """
+        Raises an error if accessed (ByteTokenizer doesn't support HuggingFace processor features).
+        
+        This property is kept for compatibility, but chat templates and other HuggingFace-specific
+        features are not supported by the ByteTokenizer.
+        """
+        raise NotImplementedError(
+            "ByteTokenizer does not support HuggingFace processor features like chat templates. "
+            "Please set use_chat_template=False in your configuration."
+        )
+        
     @property
     def vocab_size(self) -> int:
-        return self.processor.vocab_size
-
+        """Return the vocabulary size (256 for byte-level encoding)."""
+        return self._vocab_size
+    
     def __len__(self) -> int:
-        # https://stackoverflow.com/questions/67412925/what-is-the-difference-between-lentokenizer-and-tokenizer-vocab-size#:~:text=Size%20of%20the%20base%20vocabulary%20(without%20the%20added%20tokens).&text=So%20you%20can%20clearly%20see,plus%20the%20len(added_tokens_encoder)%20.
-        return len(self.processor)
-
+        """Return the vocabulary size."""
+        return self._vocab_size
+    
     def state_dict(self):
-        return {"dir": self.checkpoint_dir}
-
+        """Return state dict for serialization."""
+        return {"dir": self.checkpoint_dir, "backend": "byte"}
+    
     def load_state_dict(self, state_dict):
-        try:
-            return Tokenizer(state_dict["dir"])
-        except Exception as e:
-            print(f"Warning. Could not reload exact tokenizer due to error {e}. Defaulting to tokenizer from config.")
-            return self
-
+        """Load state dict (no-op for ByteTokenizer)."""
+        return self
+    
     def __reduce__(self):
+        """Support for pickling."""
         return (self.__class__, (self.checkpoint_dir,))
-
+    
     def encode(
         self,
         string: str,
@@ -116,19 +93,59 @@ class Tokenizer:
         eos: bool = False,
         max_length: int = -1,
     ) -> torch.Tensor:
-        tokens = self.processor.encode(string)
-
+        """
+        Encode a string into a tensor of byte token IDs.
+        
+        Args:
+            string: The text to encode
+            device: The device to place the tensor on
+            bos: Whether to prepend the BOS token (254)
+            eos: Whether to append the EOS token (255)
+            max_length: Maximum length of the output (truncate if exceeded, -1 for no limit)
+            
+        Returns:
+            A torch.Tensor of token IDs (dtype=torch.int)
+        """
+        # Encode string as UTF-8 bytes
+        text_bytes = string.encode("utf-8")
+        tokens = list(text_bytes)
+        
+        # Add special tokens
         if bos:
-            bos_id = self.bos_id
-            if bos_id is None:
-                raise NotImplementedError("This tokenizer does not have a defined a bos token")
-            tokens = [bos_id] + tokens
+            tokens = [self.bos_id] + tokens
         if eos:
             tokens = tokens + [self.eos_id]
+            
+        # Truncate if necessary
         if max_length > 0:
             tokens = tokens[:max_length]
+            
         return torch.tensor(tokens, dtype=torch.int, device=device)
-
+    
     def decode(self, tensor: torch.Tensor, skip_special_tokens: bool = False) -> str:
-        tokens = [tensor.item()] if tensor.ndim == 0 else tensor.tolist()
-        return self.processor.decode(tokens, skip_special_tokens=skip_special_tokens)
+        """
+        Decode a tensor of token IDs back into a string.
+        
+        Args:
+            tensor: A tensor of token IDs
+            skip_special_tokens: Whether to skip BOS/EOS tokens during decoding
+            
+        Returns:
+            The decoded string
+        """
+        # Convert tensor to list of integers
+        if tensor.ndim == 0:
+            tokens = [tensor.item()]
+        else:
+            tokens = tensor.tolist()
+        
+        # Filter out special tokens if requested
+        if skip_special_tokens:
+            tokens = [t for t in tokens if t not in (self.bos_id, self.eos_id, self.pad_id)]
+        
+        # Convert bytes back to string
+        try:
+            return bytearray(tokens).decode("utf-8", errors="replace")
+        except (ValueError, UnicodeDecodeError):
+            # Fallback to replace errors if decoding fails
+            return bytearray(tokens).decode("utf-8", errors="replace")
